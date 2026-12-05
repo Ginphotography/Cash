@@ -284,6 +284,13 @@
     if (chg == null && price != null && prev != null) chg = price - prev;
     if (pct == null && chg != null && prev) pct = (chg / prev) * 100;
 
+    const volRaw = num(arr[6]);
+    // 46 之后是 A 股专有字段：港美股这些位置是英文名 / 52 周高低，不能照搬
+    let avg = isCn ? num(arr[51]) : null;
+    if (avg == null && amount != null && volRaw && volRaw > 0) {
+      avg = amount / (isCn ? volRaw * 100 : volRaw);
+    }
+
     // 五档盘口：9~18 买一~买五，19~28 卖一~卖五
     const bids = [];
     const asks = [];
@@ -314,17 +321,17 @@
       chg,
       pct,
       amount,
-      vol: num(arr[6]),
+      vol: volRaw,
       time: parseTxTime(arr[30]),
       turnover: num(arr[38]),
       pe: num(arr[39]),
       amplitude: num(arr[43]),
       fmcap: num(arr[44]),
       mcap: num(arr[45]),
-      pb: num(arr[46]),
-      limitUp: num(arr[47]),
-      limitDown: num(arr[48]),
-      avg: num(arr[51]),
+      pb: isCn ? num(arr[46]) : null,
+      limitUp: isCn ? num(arr[47]) : null,
+      limitDown: isCn ? num(arr[48]) : null,
+      avg,
       bids,
       asks,
     };
@@ -458,6 +465,36 @@
 
     let pts = [];
     let preClose = null;
+
+    // 美股：腾讯分时接口只返回一个收盘点，改用新浪美股 1 分钟 K 线
+    if (item.market === 'US') {
+      try {
+        const name = '__us' + Date.now().toString(36) + (++jsonpSeq);
+        const url = 'https://stock.finance.sina.com.cn/usstock/api/jsonp_v2.php/var%20' + name +
+          '=/US_MinKService.getMinK?symbol=' + encodeURIComponent(item.code) + '&type=1';
+        await loadScript(url, null, 9000);
+        const arr = window[name];
+        try { delete window[name]; } catch (e) { window[name] = undefined; }
+
+        if (Array.isArray(arr) && arr.length > 1) {
+          // 接口返回最近三个交易日，只取最后一个交易日的 390 根 1 分钟 K
+          const lastDate = String(arr[arr.length - 1].d || '').slice(0, 10);
+          const acc = [];
+          arr.forEach((bar) => {
+            if (String(bar.d || '').slice(0, 10) !== lastDate) return;
+            const p = num(bar.c);
+            const t = String(bar.d).slice(11, 16).replace(':', '');
+            if (p == null || t < '0930' || t > '1600') return;
+            acc.push({ t, p, v: num(bar.v) || 0 });   // 新浪的 v 已是每分钟增量
+          });
+          if (acc.length > 1) {
+            pts = acc;
+            const q = state.quotes.get(item.key);
+            preClose = q && q.prev != null ? q.prev : null;
+          }
+        }
+      } catch (e) { /* 新浪不可用则继续尝试腾讯 / 东财 */ }
+    }
 
     const sym = txSymbol(item);
     const endT = (item.market === 'HK' || item.market === 'US') ? '1600' : '1500';

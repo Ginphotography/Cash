@@ -94,6 +94,59 @@
   <span>不构成投资建议</span>
 </footer>
 
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-panel" role="dialog" aria-modal="true" aria-labelledby="sheetName" tabindex="-1">
+    <header class="sheet-head">
+      <div class="sheet-id">
+        <h2 class="sheet-name" id="sheetName">—</h2>
+        <p class="sheet-sub" id="sheetCode">—</p>
+      </div>
+      <button class="sheet-close" id="sheetClose" type="button" data-close aria-label="关闭详情">
+        <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+          <path d="M1.6 1.6l8.8 8.8M10.4 1.6L1.6 10.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </header>
+
+    <div class="sheet-quote" id="sheetQuote" data-dir="flat">
+      <span class="sheet-price" id="sheetPrice">—</span>
+      <span class="sheet-chg" id="sheetChg"></span>
+    </div>
+    <p class="sheet-time" id="sheetTime"></p>
+
+    <div class="sheet-chart" id="sheetChart">
+      <div class="chart-layer" id="chartLayer"></div>
+      <div class="chart-cross" id="chartCross" hidden>
+        <svg class="cross-svg" id="crossSvg" aria-hidden="true"></svg>
+        <span class="cross-axis" id="crossAxis"></span>
+        <div class="cross-tip" id="crossTip">
+          <div class="t-time" data-t="time"></div>
+          <div class="t-price" data-t="price"></div>
+          <div class="t-chg" data-t="chg"></div>
+          <div class="t-vol" data-t="vol"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet-body">
+      <section class="sheet-sec">
+        <h3 class="sheet-sec-title">关键指标</h3>
+        <dl class="kv" id="sheetKv"></dl>
+      </section>
+      <section class="sheet-sec" id="sheetBookSec" hidden>
+        <h3 class="sheet-sec-title">盘口</h3>
+        <div class="book" id="sheetBook"></div>
+      </section>
+    </div>
+
+    <footer class="sheet-foot">
+      <button class="btn-ghost" id="sheetRemove" type="button">从自选移除</button>
+      <span class="sheet-src">行情来自腾讯财经 · 仅供参考</span>
+    </footer>
+  </div>
+</div>
+
 <div class="toast-host" id="toastHost" aria-live="polite"></div>
 
 <noscript><p style="padding:24px;text-align:center">请启用 JavaScript 以查看实时行情。</p></noscript>

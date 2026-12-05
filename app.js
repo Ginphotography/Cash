@@ -10,14 +10,14 @@
   const CFG = {
     refreshMs: 5000,
     maxItems: 30,
-    trendEveryTicks: 12,
+    trendEveryTicks: 60,
     trendMinGap: 55000,
     searchDelay: 220,
     timeout: 9000,
   };
 
-  const LS_ITEMS = 'wb.watchlist.v2';
-  const LS_PREFS = 'wb.watchlist.prefs.v2';
+  const LS_ITEMS = 'wb.watchlist.v3';
+  const LS_PREFS = 'wb.watchlist.prefs.v3';
 
   const INDICES = [
     { key: 'SH:000001', code: '000001', name: '上证指数', market: 'SH', type: 'index' },
@@ -28,15 +28,32 @@
   const PRESETS = [
     { key: 'SH:600519', code: '600519', name: '贵州茅台', market: 'SH', type: 'stock' },
     { key: 'SZ:300750', code: '300750', name: '宁德时代', market: 'SZ', type: 'stock' },
+    { key: 'SZ:002594', code: '002594', name: '比亚迪', market: 'SZ', type: 'stock' },
+    { key: 'SH:688256', code: '688256', name: '寒武纪', market: 'SH', type: 'stock' },
     { key: 'HK:00700', code: '00700', name: '腾讯控股', market: 'HK', type: 'stock' },
+    { key: 'HK:01810', code: '01810', name: '小米集团-W', market: 'HK', type: 'stock' },
+    { key: 'US:NVDA', code: 'NVDA', name: '英伟达', market: 'US', type: 'stock' },
     { key: 'US:AAPL', code: 'AAPL', name: '苹果', market: 'US', type: 'stock' },
   ];
 
+  // 默认自选：A 股 / 港股 / 美股里关注度最高的一批
   const DEFAULTS = [
     { key: 'SH:600519', code: '600519', name: '贵州茅台', market: 'SH', type: 'stock' },
     { key: 'SZ:300750', code: '300750', name: '宁德时代', market: 'SZ', type: 'stock' },
+    { key: 'SZ:002594', code: '002594', name: '比亚迪', market: 'SZ', type: 'stock' },
+    { key: 'SH:688256', code: '688256', name: '寒武纪', market: 'SH', type: 'stock' },
+    { key: 'SZ:300059', code: '300059', name: '东方财富', market: 'SZ', type: 'stock' },
+    { key: 'SH:688981', code: '688981', name: '中芯国际', market: 'SH', type: 'stock' },
+    { key: 'SH:600036', code: '600036', name: '招商银行', market: 'SH', type: 'stock' },
     { key: 'SH:601318', code: '601318', name: '中国平安', market: 'SH', type: 'stock' },
+    { key: 'SZ:000858', code: '000858', name: '五粮液', market: 'SZ', type: 'stock' },
+    { key: 'SH:601899', code: '601899', name: '紫金矿业', market: 'SH', type: 'stock' },
     { key: 'HK:00700', code: '00700', name: '腾讯控股', market: 'HK', type: 'stock' },
+    { key: 'HK:01810', code: '01810', name: '小米集团-W', market: 'HK', type: 'stock' },
+    { key: 'HK:09988', code: '09988', name: '阿里巴巴-W', market: 'HK', type: 'stock' },
+    { key: 'US:NVDA', code: 'NVDA', name: '英伟达', market: 'US', type: 'stock' },
+    { key: 'US:AAPL', code: 'AAPL', name: '苹果', market: 'US', type: 'stock' },
+    { key: 'US:TSLA', code: 'TSLA', name: '特斯拉', market: 'US', type: 'stock' },
   ];
 
   const MKT_PREFIX = { SH: 'sh', SZ: 'sz', BJ: 'bj', HK: 'hk', US: 'us' };
@@ -181,7 +198,11 @@
     fails: 0,
     source: 'tx',
     trendBusy: false,
+    sheetKey: null,
+    cross: { active: false, x: 0 },
   };
+
+  let chartGeom = null;
 
   const refs = new Map();
   const els = {};
@@ -263,10 +284,27 @@
     if (chg == null && price != null && prev != null) chg = price - prev;
     if (pct == null && chg != null && prev) pct = (chg / prev) * 100;
 
+    // 五档盘口：9~18 买一~买五，19~28 卖一~卖五
+    const bids = [];
+    const asks = [];
+    for (let i = 0; i < 5; i++) {
+      const bp = num(arr[9 + i * 2]);
+      const bv = num(arr[10 + i * 2]);
+      if (bp != null && bp > 0) bids.push({ p: bp, v: bv || 0 });
+      const ap = num(arr[19 + i * 2]);
+      const av = num(arr[20 + i * 2]);
+      if (ap != null && ap > 0) asks.push({ p: ap, v: av || 0 });
+    }
+
+    const rawName = String(arr[1] || '').replace(/\s+/g, '');
+    const name = (item.name && item.name !== item.code) ? item.name : (rawName || item.code);
+
     return {
       key: item.key,
       code: item.code,
-      name: item.name,
+      name,
+      market: item.market,
+      isCn,
       dec: decimalsOf(arr[3]),
       price,
       prev,
@@ -278,6 +316,17 @@
       amount,
       vol: num(arr[6]),
       time: parseTxTime(arr[30]),
+      turnover: num(arr[38]),
+      pe: num(arr[39]),
+      amplitude: num(arr[43]),
+      fmcap: num(arr[44]),
+      mcap: num(arr[45]),
+      pb: num(arr[46]),
+      limitUp: num(arr[47]),
+      limitDown: num(arr[48]),
+      avg: num(arr[51]),
+      bids,
+      asks,
     };
   }
 
@@ -403,28 +452,45 @@
   }
 
   /* ---------------------------- 分时 ---------------------------- */
-  async function fetchTrend(item) {
+  async function fetchTrend(item, force) {
     const cached = state.trends.get(item.key);
-    if (cached && Date.now() - cached.at < CFG.trendMinGap) return;
+    if (!force && cached && Date.now() - cached.at < CFG.trendMinGap) return;
 
     let pts = [];
     let preClose = null;
 
-    try {
-      const sym = txSymbol(item);
-      const res = await jsonp('https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=' +
-        encodeURIComponent(sym), 8000, '_callback');
-      const node = res && res.data && res.data[sym];
-      const raw = node && node.data && node.data.data;
-      if (Array.isArray(raw) && raw.length > 1) {
-        raw.forEach((line) => {
-          const parts = String(line).split(' ');
-          const v = parseFloat(parts[1]);
-          if (Number.isFinite(v)) pts.push(v);
-        });
-        if (node.qt && node.qt[sym]) preClose = num(node.qt[sym][4]);
-      }
-    } catch (e) { /* 尝试备用源 */ }
+    const sym = txSymbol(item);
+    const endT = (item.market === 'HK' || item.market === 'US') ? '1600' : '1500';
+    const hosts = [
+      'https://proxy.finance.qq.com/ifzqgtimg/appstock/app/minute/query?code=',
+      'https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=',
+    ];
+
+    for (let h = 0; h < hosts.length && pts.length < 2; h++) {
+      try {
+        const res = await jsonp(hosts[h] + encodeURIComponent(sym), 8000, '_callback');
+        const node = res && res.data && res.data[sym];
+        const raw = node && node.data && node.data.data;
+        if (Array.isArray(raw) && raw.length > 1) {
+          const acc = [];
+          let prevCum = 0;
+          raw.forEach((line) => {
+            const parts = String(line).split(' ');
+            const p = parseFloat(parts[1]);
+            const cum = parseFloat(parts[2]) || 0;
+            const v = Math.max(0, cum - prevCum);   // 接口给的是累计量，这里转成每分钟增量
+            prevCum = cum;
+            // 只保留连续交易时段，剔除盘后与收盘后的冗余记录
+            if (!Number.isFinite(p) || parts[0] < '0930' || parts[0] > endT) return;
+            acc.push({ t: parts[0], p, v });
+          });
+          if (acc.length > 1) {
+            pts = acc;
+            if (node.qt && node.qt[sym]) preClose = num(node.qt[sym][4]);
+          }
+        }
+      } catch (e) { /* 换下一个域名 */ }
+    }
 
     if (pts.length < 2) {
       try {
@@ -435,8 +501,11 @@
           const d = res && res.data;
           if (d && Array.isArray(d.trends) && d.trends.length > 1) {
             d.trends.forEach((line) => {
-              const v = parseFloat(String(line).split(',')[1]);
-              if (Number.isFinite(v)) pts.push(v);
+              const f = String(line).split(',');
+              const p = parseFloat(f[1]);
+              if (Number.isFinite(p)) {
+                pts.push({ t: String(f[0]).slice(11).replace(':', ''), p, v: parseFloat(f[2]) || 0 });
+              }
             });
             preClose = num(d.preClose);
           }
@@ -446,17 +515,25 @@
 
     state.trends.set(item.key, { pts, preClose, at: Date.now() });
     paintSparkByKey(item.key);
+    if (state.sheetKey === item.key) renderSheetChart();
   }
 
   async function refreshTrends(list, force) {
     if (state.trendBusy) return;
     state.trendBusy = true;
+    const queue = list.slice();
     try {
-      for (let i = 0; i < list.length; i++) {
-        if (force) state.trends.delete(list[i].key);
-        await fetchTrend(list[i]);
-        await sleep(160);
-      }
+      // 3 路并发，避免十几只股票串行等待过久
+      const workers = [0, 1].map(async () => {
+        while (queue.length) {
+          const it = queue.shift();
+          if (!it) break;
+          if (force) state.trends.delete(it.key);
+          await fetchTrend(it, force);
+          await sleep(200);
+        }
+      });
+      await Promise.all(workers);
     } finally {
       state.trendBusy = false;
     }
@@ -489,8 +566,13 @@
       paintAll();
 
       state.tick++;
+      if (state.sheetKey) {
+        const cur = findItem(state.sheetKey);
+        const c = cur && state.trends.get(cur.key);
+        if (cur && (!c || Date.now() - c.at > 12000)) fetchTrend(cur, true);
+      }
       if (state.tick % CFG.trendEveryTicks === 0) {
-        refreshTrends(state.items.slice(0, 14), true);
+        refreshTrends(state.items.slice(0, 20), true);
       }
     } catch (e) {
       state.fails++;
@@ -617,6 +699,7 @@
   function paintAll() {
     state.items.forEach((it) => paintItem(it.key, true));
     INDICES.forEach((it) => paintItem(it.key, false));
+    if (state.sheetKey) renderSheet();
   }
 
   function paintItem(key, withStats) {
@@ -677,21 +760,22 @@
 
   function sparkSVG(pts, preClose) {
     const W = 100, H = 30;
-    const ref = preClose != null ? preClose : pts[0];
-    let min = Math.min.apply(null, pts.concat([ref]));
-    let max = Math.max.apply(null, pts.concat([ref]));
+    const vals = pts.map((o) => (typeof o === 'number' ? o : o.p));
+    const ref = preClose != null ? preClose : vals[0];
+    let min = Math.min.apply(null, vals.concat([ref]));
+    let max = Math.max.apply(null, vals.concat([ref]));
     if (!(max > min)) max = min + Math.max(Math.abs(min) * 0.001, 0.01);
     const pad = (max - min) * 0.16;
     min -= pad;
     max += pad;
 
-    const n = pts.length;
+    const n = vals.length;
     const X = (i) => (i / (n - 1)) * W;
     const Y = (v) => H - ((v - min) / (max - min)) * H;
 
     let d = '';
     for (let i = 0; i < n; i++) {
-      d += (i === 0 ? 'M' : 'L') + X(i).toFixed(2) + ' ' + Y(pts[i]).toFixed(2);
+      d += (i === 0 ? 'M' : 'L') + X(i).toFixed(2) + ' ' + Y(vals[i]).toFixed(2);
     }
     const area = d + 'L' + W + ' ' + H + 'L0 ' + H + 'Z';
     const y0 = Math.max(0, Math.min(H, Y(ref)));
@@ -703,6 +787,326 @@
       '<path d="' + d + '" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" ' +
         'stroke-linecap="round" vector-effect="non-scaling-stroke"/>' +
     '</svg>';
+  }
+
+  /* ---------------------------- 详情面板 ---------------------------- */
+  function findItem(key) {
+    return state.items.find((x) => x.key === key) || INDICES.find((x) => x.key === key) || null;
+  }
+
+  function fmtVolHand(v, isCn) {
+    if (v == null) return '—';
+    const unit = isCn ? '手' : '股';
+    if (v >= 1e8) return (v / 1e8).toFixed(2) + '亿' + unit;
+    if (v >= 1e4) return (v / 1e4).toFixed(2) + '万' + unit;
+    return v.toFixed(0) + unit;
+  }
+
+  function fmtCap(yi) {
+    if (yi == null) return '—';
+    if (yi >= 1e4) return (yi / 1e4).toFixed(2) + '万亿';
+    return yi.toFixed(2) + '亿';
+  }
+
+  function fmtPct(v) {
+    return v == null ? '—' : v.toFixed(2) + '%';
+  }
+
+  function openSheet(key) {
+    const item = findItem(key);
+    if (!item) return;
+    state.sheetKey = key;
+    els.sheet.hidden = false;
+    document.body.classList.add('sheet-open');
+    renderSheet();
+    requestAnimationFrame(() => els.sheet.classList.add('is-open'));
+    if (els.sheetClose) els.sheetClose.focus({ preventScroll: true });
+    fetchTrend(item, true);
+  }
+
+  function closeSheet() {
+    if (!state.sheetKey) return;
+    state.sheetKey = null;
+    hideCross();
+    chartGeom = null;
+    els.sheet.classList.remove('is-open');
+    document.body.classList.remove('sheet-open');
+    setTimeout(() => {
+      if (!state.sheetKey) els.sheet.hidden = true;
+    }, 300);
+  }
+
+  function bookHTML(q) {
+    if (!q.asks.length && !q.bids.length) return '';
+    let max = 1;
+    q.asks.concat(q.bids).forEach((x) => { if (x.v > max) max = x.v; });
+
+    const row = (label, p, v) => {
+      const dir = q.prev == null ? 'flat' : p > q.prev ? 'up' : p < q.prev ? 'down' : 'flat';
+      const w = Math.max(2, Math.min(100, (v / max) * 100));
+      return '<div class="book-row ' + dir + '">' +
+        '<span class="book-bar" style="width:' + w.toFixed(1) + '%"></span>' +
+        '<span class="book-label">' + label + '</span>' +
+        '<span class="book-price">' + fmtPrice(p, q.dec) + '</span>' +
+        '<span class="book-vol">' + (v ? fmtVolHand(v, q.isCn) : '—') + '</span>' +
+      '</div>';
+    };
+
+    const asks = q.asks.map((x, i) => row('卖' + (i + 1), x.p, x.v)).reverse().join('');
+    const bids = q.bids.map((x, i) => row('买' + (i + 1), x.p, x.v)).join('');
+    return asks + '<div class="book-split"></div>' + bids;
+  }
+
+  function renderSheet() {
+    const key = state.sheetKey;
+    if (!key || !els.sheet || els.sheet.hidden) return;
+    const item = findItem(key);
+    if (!item) return;
+    const q = state.quotes.get(key);
+
+    els.sheetName.textContent = (q && q.name) || item.name;
+    els.sheetCode.textContent = item.code + ' · ' + tagOf(item);
+
+    if (!q) {
+      els.sheetPrice.textContent = '—';
+      els.sheetChg.textContent = '';
+      els.sheetTime.textContent = '';
+      els.sheetKv.innerHTML = '<div class="kv-empty">暂无数据</div>';
+      els.sheetBookSec.hidden = true;
+      return;
+    }
+
+    els.sheetPrice.textContent = fmtPrice(q.price, q.dec);
+    const dir = q.pct == null ? 'flat' : q.pct > 0 ? 'up' : q.pct < 0 ? 'down' : 'flat';
+    els.sheetQuote.setAttribute('data-dir', dir);
+    els.sheetChg.innerHTML =
+      '<span>' + fmtSigned(q.chg, q.dec) + '</span>' +
+      '<span>' + fmtSigned(q.pct, 2) + '%</span>';
+    els.sheetTime.textContent = q.time ? '数据 ' + fmtClock(q.time) : '';
+
+    const kv = [
+      ['今开', fmtPrice(q.open, q.dec)],
+      ['昨收', fmtPrice(q.prev, q.dec)],
+      ['最高', fmtPrice(q.high, q.dec)],
+      ['最低', fmtPrice(q.low, q.dec)],
+      ['成交量', fmtVolHand(q.vol, q.isCn)],
+      ['成交额', fmtAmount(q.amount)],
+      ['换手率', q.turnover ? fmtPct(q.turnover) : '—'],
+      ['振幅', q.amplitude ? fmtPct(q.amplitude) : '—'],
+      ['市盈率', q.pe ? q.pe.toFixed(2) : '—'],
+      ['市净率', q.pb ? q.pb.toFixed(2) : '—'],
+      ['总市值', fmtCap(q.mcap)],
+      ['流通市值', fmtCap(q.fmcap)],
+      ['均价', fmtPrice(q.avg, q.dec)],
+      ['涨停', q.limitUp && q.limitUp > 0 ? fmtPrice(q.limitUp, q.dec) : '—'],
+      ['跌停', q.limitDown && q.limitDown > 0 ? fmtPrice(q.limitDown, q.dec) : '—'],
+    ];
+    els.sheetKv.innerHTML = kv.map(([k, v]) =>
+      '<div><dt>' + k + '</dt><dd>' + v + '</dd></div>'
+    ).join('');
+
+    const book = bookHTML(q);
+    els.sheetBookSec.hidden = !book;
+    els.sheetBook.innerHTML = book;
+    els.sheetBody.classList.toggle('no-book', !book);
+
+    const removable = state.items.some((x) => x.key === key);
+    els.sheetRemove.hidden = !removable;
+
+    renderSheetChart();
+  }
+
+  function renderSheetChart() {
+    const box = els.sheetChart;
+    if (!box || !state.sheetKey) return;
+    const key = state.sheetKey;
+    const t = state.trends.get(key);
+    const q = state.quotes.get(key);
+    const pts = (t && t.pts) || [];
+
+    if (pts.length < 2) {
+      // 美股等暂无分时数据的市场，直接收起图表区域
+      box.hidden = true;
+      els.chartLayer.innerHTML = '';
+      hideCross();
+      chartGeom = null;
+      return;
+    }
+    box.hidden = false;
+
+    const prev = (t.preClose != null ? t.preClose : (q && q.prev)) || pts[0].p;
+    const rect = box.getBoundingClientRect();
+    const W = Math.max(260, Math.round(rect.width));
+    const H = Math.max(140, Math.round(rect.height) || 232);
+
+    const padL = 56, padR = 8, padT = 14, padB = 20;
+    const plotL = padL, plotR = W - padR;
+    const volH = Math.min(46, (H - padT - padB) * 0.22);
+    const volBottom = H - padB;
+    const volTop = volBottom - volH;
+    const priceBottom = volTop - 10;
+    const priceTop = padT;
+
+    let dev = 0;
+    pts.forEach((o) => { const d = Math.abs(o.p - prev); if (d > dev) dev = d; });
+    if (!dev) dev = Math.max(prev * 0.0015, 0.01);
+    const span = dev * 1.12;
+    const yMax = prev + span;
+    const yMin = prev - span;
+    const Y = (v) => priceBottom - ((v - yMin) / (yMax - yMin)) * (priceBottom - priceTop);
+    const X = (i) => plotL + (i / (pts.length - 1)) * (plotR - plotL);
+
+    const dec = q && q.dec != null ? q.dec : 2;
+    const ticks = [yMax, prev + span / 2, prev, prev - span / 2, yMin];
+    let grid = '';
+    let yLabels = '';
+    ticks.forEach((v, i) => {
+      const y = Y(v);
+      const mid = i === 2;
+      grid += '<line x1="' + plotL + '" y1="' + y.toFixed(1) + '" x2="' + plotR + '" y2="' + y.toFixed(1) +
+        '" stroke="' + (mid ? 'var(--line-2)' : 'var(--line)') + '" stroke-width="' + (mid ? 1 : 0.6) +
+        '" stroke-dasharray="' + (mid ? '3 3' : '2 4') + '"' + (mid ? '' : ' opacity=".7"') + '/>';
+      yLabels += '<text x="' + (plotL - 8) + '" y="' + (y + 3).toFixed(1) + '" text-anchor="end" class="ax' +
+        (mid ? ' ax-mid' : '') + '">' + v.toFixed(dec) + '</text>';
+    });
+
+    let d = '';
+    for (let i = 0; i < pts.length; i++) {
+      d += (i === 0 ? 'M' : 'L') + X(i).toFixed(2) + ' ' + Y(pts[i].p).toFixed(2);
+    }
+    const area = d + 'L' + plotR.toFixed(1) + ' ' + priceBottom + 'L' + plotL + ' ' + priceBottom + 'Z';
+
+    let vMax = 1;
+    pts.forEach((o) => { if (o.v > vMax) vMax = o.v; });
+    const bw = (plotR - plotL) / pts.length;
+    let bars = '';
+    for (let i = 0; i < pts.length; i++) {
+      const h = Math.max(0.5, (pts[i].v / vMax) * volH);
+      bars += '<rect x="' + (plotL + i * bw).toFixed(1) + '" y="' + (volBottom - h).toFixed(1) +
+        '" width="' + Math.max(0.6, bw - 0.5).toFixed(1) + '" height="' + h.toFixed(1) +
+        '" fill="currentColor" opacity=".28"/>';
+    }
+
+    const idxs = [0, Math.floor((pts.length - 1) / 2), pts.length - 1];
+    const fmtT = (s) => (s && String(s).length >= 4 ? String(s).slice(0, 2) + ':' + String(s).slice(2, 4) : '');
+    let tLabels = '';
+    idxs.forEach((i, k) => {
+      const anchor = k === 0 ? 'start' : k === idxs.length - 1 ? 'end' : 'middle';
+      tLabels += '<text x="' + X(i).toFixed(1) + '" y="' + (H - 5) + '" text-anchor="' + anchor + '" class="ax">' +
+        fmtT(pts[i].t) + '</text>';
+    });
+
+    const color = dirColor(q);
+    els.chartLayer.innerHTML =
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" height="100%" style="color:' + color + '">' +
+        grid + yLabels +
+        '<path d="' + area + '" fill="' + color + '" opacity=".055"/>' +
+        '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round"/>' +
+        bars + tLabels +
+      '</svg>';
+
+    chartGeom = {
+      W, H, plotL, plotR, priceTop, priceBottom, volTop, volBottom,
+      pts, prev, dec, color,
+      isCn: q ? q.isCn : true,
+      X, Y,
+    };
+
+    // 数据刷新后若仍停留在图上，按原位置重新定位
+    if (state.cross.active) updateCross(state.cross.x);
+  }
+
+  /* ---------------------------- 十字光标 ---------------------------- */
+  function fmtPtTime(t) {
+    const s = String(t || '');
+    return s.length >= 4 ? s.slice(0, 2) + ':' + s.slice(2, 4) : '';
+  }
+
+  function hideCross() {
+    state.cross.active = false;
+    if (els.chartCross) {
+      els.chartCross.classList.remove('on');
+      els.chartCross.hidden = true;
+    }
+  }
+
+  let crossRaf = 0;
+  let crossPending = null;
+
+  function scheduleCross(clientX) {
+    crossPending = clientX;
+    if (crossRaf) return;
+    crossRaf = requestAnimationFrame(() => {
+      crossRaf = 0;
+      if (crossPending != null) updateCross(crossPending);
+    });
+  }
+
+  function updateCross(clientX) {
+    const g = chartGeom;
+    const box = els.sheetChart;
+    if (!g || !box || box.hidden) return;
+
+    const rect = box.getBoundingClientRect();
+    const x = clientX - rect.left;
+    if (x < g.plotL - 10 || x > g.plotR + 10) { hideCross(); return; }
+
+    const ratio = (x - g.plotL) / (g.plotR - g.plotL);
+    let i = Math.round(ratio * (g.pts.length - 1));
+    i = Math.max(0, Math.min(g.pts.length - 1, i));
+
+    const pt = g.pts[i];
+    const px = g.X(i);
+    const py = g.Y(pt.p);
+
+    state.cross.active = true;
+    state.cross.x = clientX;
+
+    els.chartCross.hidden = false;
+    els.chartCross.classList.add('on');
+
+    // 十字线
+    els.crossSvg.setAttribute('viewBox', '0 0 ' + g.W + ' ' + g.H);
+    els.crossSvg.innerHTML =
+      '<line x1="' + px.toFixed(1) + '" y1="' + g.priceTop + '" x2="' + px.toFixed(1) + '" y2="' + g.volBottom +
+        '" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>' +
+      '<line x1="' + g.plotL + '" y1="' + py.toFixed(1) + '" x2="' + g.plotR + '" y2="' + py.toFixed(1) +
+        '" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="3 3" opacity=".7"/>' +
+      '<circle cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="2.8" fill="' + g.color +
+        '" stroke="var(--surface)" stroke-width="1.4"/>';
+
+    // 左侧价格轴标签
+    els.crossAxis.textContent = pt.p.toFixed(g.dec);
+    const axisH = els.crossAxis.offsetHeight || 16;
+    let ay = py - axisH / 2;
+    ay = Math.max(0, Math.min(g.H - axisH, ay));
+    els.crossAxis.style.transform = 'translateY(' + ay.toFixed(1) + 'px)';
+
+    // 浮层
+    const chg = pt.p - g.prev;
+    const pct = g.prev ? (chg / g.prev) * 100 : 0;
+    const dir = chg > 0 ? 'up' : chg < 0 ? 'down' : 'flat';
+
+    els.crossTip.setAttribute('data-dir', dir);
+    els.crossTip.querySelector('[data-t="time"]').textContent = fmtPtTime(pt.t);
+    els.crossTip.querySelector('[data-t="price"]').textContent = pt.p.toFixed(g.dec);
+    els.crossTip.querySelector('[data-t="chg"]').textContent =
+      (chg > 0 ? '+' : '') + chg.toFixed(g.dec) + '  ' + (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
+    els.crossTip.querySelector('[data-t="vol"]').textContent = '成交 ' + fmtVolHand(pt.v, g.isCn);
+
+    const tw = els.crossTip.offsetWidth;
+    const th = els.crossTip.offsetHeight;
+    let tx = px + 16;
+    if (tx + tw > g.W - 6) tx = px - 16 - tw;
+    tx = Math.max(4, tx);
+    let ty = py - th / 2;
+    ty = Math.max(2, Math.min(g.H - th - 2, ty));
+    els.crossTip.style.transform = 'translate(' + tx.toFixed(1) + 'px, ' + ty.toFixed(1) + 'px)';
+  }
+
+  function dirColor(q) {
+    if (!q || q.pct == null) return 'var(--ink-3)';
+    return q.pct > 0 ? 'var(--up)' : q.pct < 0 ? 'var(--down)' : 'var(--ink-3)';
   }
 
   /* ---------------------------- 增删 ---------------------------- */
@@ -989,6 +1393,26 @@
     els.themeToggle = $('#themeToggle');
     els.toastHost = $('#toastHost');
     els.srcNote = $('#srcNote');
+    els.sheet = $('#sheet');
+    els.sheetPanel = $('.sheet-panel');
+    els.sheetName = $('#sheetName');
+    els.sheetCode = $('#sheetCode');
+    els.sheetPrice = $('#sheetPrice');
+    els.sheetChg = $('#sheetChg');
+    els.sheetTime = $('#sheetTime');
+    els.sheetChart = $('#sheetChart');
+    els.sheetKv = $('#sheetKv');
+    els.sheetBook = $('#sheetBook');
+    els.sheetBookSec = $('#sheetBookSec');
+    els.sheetRemove = $('#sheetRemove');
+    els.sheetClose = $('#sheetClose');
+    els.sheetQuote = $('#sheetQuote');
+    els.sheetBody = $('.sheet-body');
+    els.chartLayer = $('#chartLayer');
+    els.chartCross = $('#chartCross');
+    els.crossSvg = $('#crossSvg');
+    els.crossAxis = $('#crossAxis');
+    els.crossTip = $('#crossTip');
 
     els.input.addEventListener('input', () => {
       const q = els.input.value.trim();
@@ -1053,10 +1477,43 @@
 
     els.list.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-act="remove"]');
-      if (!btn) return;
-      const host = btn.closest('[data-key]');
-      if (host) removeItem(host.getAttribute('data-key'));
+      if (btn) {
+        e.stopPropagation();
+        const host = btn.closest('[data-key]');
+        if (host) removeItem(host.getAttribute('data-key'));
+        return;
+      }
+      const host = e.target.closest('[data-key]');
+      if (host) openSheet(host.getAttribute('data-key'));
     });
+
+    // 指数条也可点开
+    els.indexStrip.addEventListener('click', (e) => {
+      const host = e.target.closest('[data-key]');
+      if (host) openSheet(host.getAttribute('data-key'));
+    });
+
+    // 关闭详情
+    els.sheet.addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) closeSheet();
+    });
+
+    els.sheetRemove.addEventListener('click', () => {
+      const key = state.sheetKey;
+      closeSheet();
+      setTimeout(() => { if (key) removeItem(key); }, 180);
+    });
+
+    // 图表十字光标
+    els.sheetChart.addEventListener('mousemove', (e) => scheduleCross(e.clientX));
+    els.sheetChart.addEventListener('mouseleave', hideCross);
+    els.sheetChart.addEventListener('touchstart', (e) => {
+      if (e.touches && e.touches[0]) scheduleCross(e.touches[0].clientX);
+    }, { passive: true });
+    els.sheetChart.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches[0]) scheduleCross(e.touches[0].clientX);
+    }, { passive: true });
+    els.sheetChart.addEventListener('touchend', hideCross);
 
     document.querySelectorAll('.view-switch button').forEach((b) => {
       b.addEventListener('click', () => {
@@ -1091,11 +1548,24 @@
     });
 
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && state.sheetKey) {
+        closeSheet();
+        return;
+      }
       const tag = (document.activeElement && document.activeElement.tagName) || '';
-      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+      if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && !state.sheetKey) {
         e.preventDefault();
         els.input.focus();
       }
+    });
+
+    // 窗口尺寸变化时重绘分时图
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (state.sheetKey) renderSheetChart();
+      }, 160);
     });
 
     document.addEventListener('visibilitychange', () => {
@@ -1155,7 +1625,7 @@
     setConnState('ok');
     render();
     poll();
-    refreshTrends(state.items.slice(0, 14), false);
+    refreshTrends(state.items.slice(0, 20), false);
   }
 
   if (document.readyState === 'loading') {

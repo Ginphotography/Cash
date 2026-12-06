@@ -9,7 +9,7 @@
 <script>
 (function () {
   try {
-    var p = JSON.parse(localStorage.getItem('wb.watchlist.prefs.v2') || '{}');
+    var p = JSON.parse(localStorage.getItem('wb.watchlist.prefs.v3') || '{}');
     var t = p.theme || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     document.documentElement.setAttribute('data-theme', t);
   } catch (e) {}
@@ -64,11 +64,35 @@
 
   <section class="index-strip" id="indexStrip" aria-label="大盘指数"></section>
 
+  <section class="market" id="market" aria-label="市场热点">
+    <div class="market-head">
+      <div class="market-tabs" id="marketTabs" role="tablist" aria-label="市场数据">
+        <button type="button" data-tab="sector" class="is-active">行业板块</button>
+        <button type="button" data-tab="hot">成交活跃</button>
+        <button type="button" data-tab="news">财经快讯</button>
+      </div>
+      <button class="market-refresh" id="marketRefresh" type="button" aria-label="刷新市场数据" title="刷新">↻</button>
+    </div>
+    <div class="market-body" id="marketBody"></div>
+  </section>
+
   <section class="watch" aria-label="自选列表">
     <div class="toolbar">
-      <div class="view-switch" role="group" aria-label="切换视图">
-        <button type="button" data-view="card" class="is-active">卡片</button>
-        <button type="button" data-view="list">列表</button>
+      <div class="toolbar-left">
+        <div class="view-switch" role="group" aria-label="切换视图">
+          <button type="button" data-view="card" class="is-active">卡片</button>
+          <button type="button" data-view="list">列表</button>
+        </div>
+        <label class="sort-wrap">
+          <span>排序</span>
+          <select id="sortSelect" aria-label="自选股排序方式">
+            <option value="default">默认</option>
+            <option value="pctDesc">涨幅 ↓</option>
+            <option value="pctAsc">涨幅 ↑</option>
+            <option value="amountDesc">成交额 ↓</option>
+            <option value="nameAsc">名称</option>
+          </select>
+        </label>
       </div>
       <span class="count" id="count"></span>
     </div>
@@ -115,6 +139,20 @@
     </div>
     <p class="sheet-time" id="sheetTime"></p>
 
+    <div class="chart-bar">
+      <div class="chart-tabs" id="chartTabs" role="tablist" aria-label="图表周期">
+        <button type="button" data-period="min" class="is-active">分时</button>
+        <button type="button" data-period="101">日K</button>
+        <button type="button" data-period="102">周K</button>
+        <button type="button" data-period="103">月K</button>
+      </div>
+      <div class="ind-tabs" id="indTabs" role="group" aria-label="技术指标">
+        <button type="button" data-ind="ma" class="is-active">MA</button>
+        <button type="button" data-ind="macd">MACD</button>
+        <button type="button" data-ind="kdj">KDJ</button>
+      </div>
+    </div>
+
     <div class="sheet-chart" id="sheetChart">
       <div class="chart-layer" id="chartLayer"></div>
       <div class="chart-cross" id="chartCross" hidden>
@@ -125,6 +163,7 @@
           <div class="t-price" data-t="price"></div>
           <div class="t-chg" data-t="chg"></div>
           <div class="t-vol" data-t="vol"></div>
+          <div class="t-extra" data-t="extra"></div>
         </div>
       </div>
     </div>
@@ -140,8 +179,37 @@
       </section>
     </div>
 
+    <div class="sheet-extra">
+      <section class="sheet-sec pos-sec">
+        <h3 class="sheet-sec-title">我的持仓
+          <button class="sec-action" id="posEdit" type="button">编辑</button>
+        </h3>
+        <div class="pos-summary" id="posSummary"></div>
+        <div class="pos-form" id="posForm" hidden>
+          <label>成本价 <input id="posCost" type="number" step="any" min="0" placeholder="0.00"></label>
+          <label>数量 <input id="posQty" type="number" step="any" min="0" placeholder="0"></label>
+          <button class="btn-ghost" id="posSave" type="button">保存</button>
+          <button class="btn-ghost" id="posClear" type="button">清除</button>
+        </div>
+      </section>
+      <section class="sheet-sec news-sec">
+        <h3 class="sheet-sec-title">相关资讯</h3>
+        <div class="news-list" id="sheetNews"></div>
+      </section>
+    </div>
+
+    <div class="alert-form" id="alertForm" hidden>
+      <label>突破上限 <input id="alertUpper" type="number" step="any" placeholder="留空取消"></label>
+      <label>跌破下限 <input id="alertLower" type="number" step="any" placeholder="留空取消"></label>
+      <button class="btn-ghost" id="alertSave" type="button">保存提醒</button>
+      <span class="alert-hint">触发一次后自动取消 · 需允许浏览器通知</span>
+    </div>
+
     <footer class="sheet-foot">
-      <button class="btn-ghost" id="sheetRemove" type="button">从自选移除</button>
+      <div class="sheet-actions">
+        <button class="btn-ghost" id="sheetAlert" type="button">价格提醒<span class="alert-dot" id="alertDot" hidden></span></button>
+        <button class="btn-ghost" id="sheetRemove" type="button">从自选移除</button>
+      </div>
       <span class="sheet-src">行情来自腾讯财经 · 仅供参考</span>
     </footer>
   </div>
